@@ -1,9 +1,10 @@
 /**
  * Signing, behind one small interface so the library can be replaced without touching
  * callers. Today: ergo-lib-wasm-nodejs 0.28.0 for everything it can parse. It cannot parse
- * ErgoTree version 3; for a transaction with such an input the chain layer asks the
- * signer for its version-3 counterpart (`forTreeVersion3`, in `ergo.signer-alpha.ts`),
- * which holds the same key on a second library, loaded only then.
+ * ErgoTree version 3 and some register values, such as a String; for a transaction with
+ * such an input the chain layer asks the signer for its version-3 counterpart
+ * (`forTreeVersion3`, in `ergo.signer-alpha.ts`), which holds the same key on a second
+ * library, loaded only then.
  *
  * Nothing here logs, returns or puts into an error any part of a mnemonic or key.
  */
@@ -130,9 +131,8 @@ export function headersNewestFirst(headers: NodeHeaderJson[]): NodeHeaderJson[] 
 export const DISPOSED_SIGNER_MESSAGE = 'This signer has been disposed; load the wallet again to sign';
 
 /**
- * Whether ergo-lib-wasm 0.28.0 can parse a Sigma-serialized register value. Values
- * introduced in Sigma v6 (such as UnsignedBigInt) or Option constants fail here cleanly
- * rather than causing an unreachable panic inside UnsignedTransaction.from_json.
+ * Whether ergo-lib-wasm 0.28.0 can parse a Sigma-serialized register value. It cannot parse
+ * some values that a node accepts, such as a String.
  */
 export function canV0SignerParseRegister(hex: string): boolean {
   try {

@@ -3,10 +3,11 @@
  * ergo-lib-wasm-nodejs 0.29.0-alpha-2f840d3 (installed under the alias
  * `ergo-lib-wasm-nodejs-alpha`, beside 0.28.0). That build is an unreleased alpha of the
  * signing library. It is used only for a transaction that spends or reads a box at an
- * ErgoTree of version 3, which 0.28.0 cannot parse; the chain layer makes that choice.
+ * ErgoTree of version 3 or with a register value that 0.28.0 cannot parse; the chain layer
+ * makes that choice.
  *
  * This module is loaded only on that first need (`WasmErgoSigner.forTreeVersion3`); its
- * wasm (about 17 MB) is never loaded by a gateway that signs nothing of version 3.
+ * wasm (about 17 MB) is never loaded by a gateway that signs no such transaction.
  *
  * Its signing evaluates every input script: one that reduces to false is refused here
  * ("Script reduced to false"), so a transaction a contract rejects is never signed.
