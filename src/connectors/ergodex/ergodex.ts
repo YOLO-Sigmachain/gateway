@@ -295,8 +295,17 @@ export class Ergodex {
       const pending = (await node.getUnconfirmedOutputsByTokenId(id)).filter(
         (b) => holdsNft(b) && this.venueForTree(b.ergoTree),
       );
+      // The node cannot tell that an unconfirmed box is spent (isSpentInMempool finds confirmed
+      // boxes only), so the transactions that made these boxes are read for what they spend.
+      const spent = new Set<string>();
+      for (const box of pending.length > 1 ? pending : []) {
+        const tx = await node.getUnconfirmedTransaction(box.transactionId);
+        for (const input of tx?.inputs ?? []) spent.add(input.boxId);
+      }
       const live: ErgoBox[] = [];
-      for (const box of pending) if (!(await node.isSpentInMempool(box.boxId))) live.push(box);
+      for (const box of pending) {
+        if (!spent.has(box.boxId) && !(await node.isSpentInMempool(box.boxId))) live.push(box);
+      }
       if (live.length > 1) {
         await this.assertSingleNft(id);
         throw httpErrors.createError(
