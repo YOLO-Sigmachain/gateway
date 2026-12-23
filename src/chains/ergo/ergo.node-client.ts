@@ -294,7 +294,7 @@ export class ErgoNodeClient {
    */
   async getUnspentBoxesByAddress(address: string, query: UnspentQuery): Promise<ErgoBox[]> {
     const boxes: ErgoBox[] = [];
-    let lastBatchLength = 0;
+    let lastConfirmed = 0;
     for (let page = 0; page < MAX_PAGES; page++) {
       const params = new URLSearchParams({
         offset: String(page * this.pageSize),
@@ -308,19 +308,20 @@ export class ErgoNodeClient {
         `/blockchain/box/unspent/byAddress?${params.toString()}`,
         { body: address, contentType: 'text/plain', notFoundIsNull: true },
       );
-      lastBatchLength = batch ? batch.length : 0;
-      if (!batch || batch.length === 0) break;
-      boxes.push(...batch.map(normalizeNodeBox));
-      if (batch.length < this.pageSize) break;
+      const read = (batch ?? []).map(normalizeNodeBox);
+      boxes.push(...read);
+      // The node pages the confirmed boxes only, and adds every unconfirmed one to each page.
+      lastConfirmed = read.filter((box) => box.inclusionHeight !== undefined).length;
+      if (lastConfirmed < this.pageSize) break;
     }
     // The last page was full: there are more boxes than the page limit lets us read.
-    if (lastBatchLength >= this.pageSize) {
+    if (lastConfirmed >= this.pageSize) {
       throw new ErgoNodeError(
         200,
         `Address has more than ${MAX_PAGES * this.pageSize} unspent boxes; refusing to report a partial set`,
       );
     }
-    // A box can appear twice if the set moved between pages.
+    // A box can appear twice: an unconfirmed one is on every page, and the set can move between pages.
     const seen = new Set<string>();
     return boxes.filter((box) => (seen.has(box.boxId) ? false : (seen.add(box.boxId), true)));
   }

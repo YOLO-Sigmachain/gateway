@@ -131,6 +131,32 @@ describe('bigint-safe JSON at the node boundary', () => {
     expect(node.calls[0].path).toContain('excludeMempoolSpent=true');
     expect(node.calls[0].body).toBe('9fSgJ7BmUxBQJ454prQDQ7fQMBkXPLaAmDnimgTtjym6FYPHjAV');
   });
+
+  it('reads every page of confirmed boxes when the unconfirmed ones alone fill a page', async () => {
+    const box = (inclusionHeight: number) =>
+      makeBox({ ergoTree: p2pk(GENERATOR_PK), value: 1000000n, inclusionHeight });
+    const confirmed = [box(1000), box(1001), box(1002)];
+    const unconfirmed = [box(0), box(0), box(0)]; // the node writes inclusion height 0
+    const node = fakeNode((_method, urlPath) => {
+      // as the node does: the confirmed boxes are paged, the unconfirmed ones follow on every page
+      const query = new URL(`http://node.test${urlPath}`).searchParams;
+      const offset = Number(query.get('offset'));
+      const page = confirmed.slice(offset, offset + Number(query.get('limit')));
+      return { body: [...page, ...unconfirmed].map((b) => nodeBoxJson(b)) };
+    });
+    const client = new ErgoNodeClient('http://node.test', {
+      timeoutMs: 1000,
+      pageSize: 2,
+      fetch: node.fetch,
+      canSubmit: () => false,
+    });
+    const boxes = await client.getUnspentBoxesByAddress('9fSgJ7BmUxBQJ454prQDQ7fQMBkXPLaAmDnimgTtjym6FYPHjAV', {
+      includeUnconfirmed: true,
+      excludeMempoolSpent: true,
+    });
+    expect(boxes.map((b) => b.boxId).sort()).toEqual([...confirmed, ...unconfirmed].map((b) => b.boxId).sort());
+    expect(node.calls).toHaveLength(2);
+  });
 });
 
 describe('whole-unit conversion at the edge', () => {
