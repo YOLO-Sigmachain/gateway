@@ -629,6 +629,10 @@ export class Ergo {
     const cached = this.tokenInfoCache.get(id);
     if (cached) return cached;
     const fromNode = await this.node.getToken(id);
+    // The node reports whatever number the minting box holds. The range is the one POST /tokens accepts.
+    if (fromNode && fromNode.decimals !== null && (fromNode.decimals < 0 || fromNode.decimals > 255)) {
+      throw httpErrors.badRequest(`Token ${id} has ${fromNode.decimals} decimals on chain, not between 0 and 255`);
+    }
     const info =
       fromNode && fromNode.decimals !== null
         ? { address: id, symbol: fromNode.name ?? id, name: fromNode.name ?? id, decimals: fromNode.decimals }
