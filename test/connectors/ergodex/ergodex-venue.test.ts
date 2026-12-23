@@ -2,6 +2,8 @@
  * Venue matching, pool parsing, successor rules, guards, pool choice, quote fields and
  * token identity for connector `ergodex`, against a node stand-in.
  */
+import { NodeTransaction } from '../../../src/chains/ergo/ergo.node-client';
+import { ErgoBox } from '../../../src/chains/ergo/ergo.types';
 import { getPoolInfo } from '../../../src/connectors/ergodex/amm-routes/poolInfo';
 import { quoteSwap } from '../../../src/connectors/ergodex/amm-routes/quoteSwap';
 import { resolvePool } from '../../../src/connectors/ergodex/amm-routes/resolvePool';
@@ -423,6 +425,34 @@ describe('quote fields and the box used', () => {
     second.state.mempool.set(box.assets[0].tokenId, [successor]);
     const q2 = await quoteSwap('mainnet', second.box.assets[0].tokenId, 'ERG', 'SELL', 10);
     expect(q2.routePath).toContain(`box ${second.box.boxId} (confirmed)`);
+  });
+
+  it('builds on the last of two chained swaps in the mempool', async () => {
+    const { state, box, dex } = setup(true);
+    const venue = dex.venueForTree(N2T_TREE)!;
+    const mempoolTxs = new Map<string, NodeTransaction>();
+    const swapOn = (from: ErgoBox, txId: string) => {
+      const pool = venue.parsePool(from)!;
+      const spec = venue.successor(pool, { input: 'x', amountIn: ERG, amountOut: venue.amountOut(pool, 'x', ERG) });
+      mempoolTxs.set(txId, { id: txId, inputs: [{ boxId: from.boxId }], outputs: [] });
+      return makeBox({
+        ergoTree: spec.ergoTree,
+        value: spec.value,
+        assets: spec.assets,
+        registers: spec.additionalRegisters,
+        creationHeight: TIP,
+        transactionId: txId,
+        inclusionHeight: null,
+      });
+    };
+    const first = swapOn(box, '11'.repeat(32));
+    const second = swapOn(first, '22'.repeat(32));
+    state.mempool.set(box.assets[0].tokenId, [first, second]);
+    // the node answers for the confirmed box only, not for `first`, which is spent too
+    state.mempoolSpent.add(box.boxId);
+    jest.spyOn(dex.ergo.node, 'getUnconfirmedTransaction').mockImplementation(async (id) => mempoolTxs.get(id) ?? null);
+    const q = await quoteSwap('mainnet', box.assets[0].tokenId, 'ERG', 'SELL', 10);
+    expect(q.routePath).toContain(`box ${second.boxId} (mempool)`);
   });
 
   it('a pool is addressed by pool NFT; a box id is not found', async () => {
