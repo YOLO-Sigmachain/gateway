@@ -1061,6 +1061,33 @@ describe('ergodex liquidity through /trading/amm', () => {
       );
     });
 
+    it.each([-1, 2147483647])(
+      'positions-owned: a pool whose token has %d decimals on chain does not hide the other positions',
+      async (decimals) => {
+        const other = n2tPool({ x: 50n * ERG, y: 1000000n, fee: 997, token: FX, nft: 'fd'.repeat(32) });
+        const otherLp = other.assets[1].tokenId;
+        state.byTree.set(N2T_TREE, [RSN_POOL, other]);
+        state.pools.set('fd'.repeat(32), [other]);
+        state.emission.set(otherLp, LP_EMISSION);
+        state.emission.set(FX, 1000000n);
+        const node = dex.ergo.node;
+        const getToken = node.getToken.bind(node);
+        jest.spyOn(node, 'getToken').mockImplementation(async (id) => {
+          const token = await getToken(id);
+          return token && id === FX ? { ...token, decimals } : token;
+        });
+        state.wallet = [
+          walletBox(ERG, [
+            { tokenId: LP, amount: 4867691n },
+            { tokenId: otherLp, amount: 1000n },
+          ]),
+        ];
+        const res = await app.inject({ method: 'GET', url: positionsOwnedUrl });
+        expect(res.statusCode).toBe(200);
+        expect(JSON.parse(res.body).map((p: { poolAddress: string }) => p.poolAddress)).toEqual([NFT]);
+      },
+    );
+
     it('positions-owned: a pool tree read only in part is logged as a warning, since a position can be missing', async () => {
       // boxes with no tokens at the pool tree: cheap to create, never spendable
       const junk = Array.from({ length: 200 }, (_, i) =>
