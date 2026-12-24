@@ -39,7 +39,7 @@ import {
 } from './ergo.node-client';
 import { ErgoPendingTracker, PendingTransaction } from './ergo.pending';
 import { ErgoPendingFile } from './ergo.pending-file';
-import { ErgoSigner, SignedErgoTransaction } from './ergo.signer';
+import { canV0SignerParseRegister, ErgoSigner, SignedErgoTransaction } from './ergo.signer';
 import { buildTransfer } from './ergo.transfer';
 import {
   assertTransactionBalanced,
@@ -814,12 +814,18 @@ export class Ergo {
     const headers = await this.node.getLastHeaders(10);
     // The second signer is an unreleased alpha build of the signing library
     // (ergo-lib-wasm-nodejs 0.29.0-alpha-2f840d3). It is used only for a transaction with an
-    // input or data input whose ErgoTree is version 3, which 0.28.0 cannot read; every other
-    // transaction (transfers, Spectrum swaps) signs on 0.28.0 as before.
+    // input or data input whose ErgoTree is version 3 or whose register value 0.28.0 cannot
+    // parse (such as a String); every other transaction (transfers, Spectrum swaps) signs on
+    // 0.28.0 as before.
     let chosen = signer;
-    if (spendsTreeVersion3(built)) {
+    const hasV3Tree = spendsTreeVersion3(built);
+    if (hasV3Tree || usesRegisterV0SignerCannotParse(built)) {
       if (!signer.forTreeVersion3) {
-        throw new ErgoTransactionAssertionError('an input is at ErgoTree version 3 and this signer cannot sign it');
+        throw new ErgoTransactionAssertionError(
+          hasV3Tree
+            ? 'an input is at ErgoTree version 3 and this signer cannot sign it'
+            : 'an input carries a register value that 0.28.0 cannot parse and this signer cannot sign it',
+        );
       }
       chosen = await signer.forTreeVersion3();
       if (chosen.publicKeys.join(',') !== signer.publicKeys.join(',')) {
@@ -1605,6 +1611,19 @@ export function spendsTreeVersion3(built: BuiltErgoTransaction): boolean {
   if (versions.some((v) => v > 3))
     throw new ErgoTransactionAssertionError('an input is at an ErgoTree version above 3');
   return versions.includes(3);
+}
+
+/**
+ * Whether any input or data input carries a register value that ergo-lib-wasm 0.28.0 cannot
+ * parse (for example a String on a version-0 P2PK box).
+ */
+export function usesRegisterV0SignerCannotParse(built: BuiltErgoTransaction): boolean {
+  for (const box of [...built.inputBoxes, ...built.dataInputBoxes]) {
+    for (const hex of Object.values(box.additionalRegisters ?? {})) {
+      if (typeof hex === 'string' && !canV0SignerParseRegister(hex)) return true;
+    }
+  }
+  return false;
 }
 
 /**

@@ -1,15 +1,31 @@
 /**
  * The second signing library (the alpha build that reads ErgoTree version 3) is loaded
- * only when a transaction spends a box at a version-3 tree. A Spectrum swap, and a
- * transfer, sign on 0.28.0 without loading it; the first LithosDex swap loads it once.
+ * only when a transaction spends a box at a version-3 tree or a box with a register value
+ * that 0.28.0 cannot read. A Spectrum swap, and a transfer, sign on 0.28.0 without loading
+ * it; the first LithosDex swap loads it once.
  */
-import { Ergo, ergoTreeVersion, spendsTreeVersion3 } from '../../../src/chains/ergo/ergo';
+import {
+  Ergo,
+  ergoTreeVersion,
+  spendsTreeVersion3,
+  usesRegisterV0SignerCannotParse,
+} from '../../../src/chains/ergo/ergo';
 import { ErgoSigningError, WasmErgoSigner } from '../../../src/chains/ergo/ergo.signer';
 import { buildUnsignedTransaction } from '../../../src/chains/ergo/ergo.tx-builder';
 import { Ergodex, TokenRef } from '../../../src/connectors/ergodex/ergodex';
 import { FEE_TREE, testConfig } from '../../chains/ergo/ergo-test-helpers';
 
-import { ERG, ME_TREE, MNEMONIC_A, newNodeState, RSN, RSN_POOL, signer, walletBox } from './ergodex-test-helpers';
+import {
+  ERG,
+  makeBox,
+  ME_TREE,
+  MNEMONIC_A,
+  newNodeState,
+  RSN,
+  RSN_POOL,
+  signer,
+  walletBox,
+} from './ergodex-test-helpers';
 import { L_TIP, LIT, LIT_POOL, LIT_VAULT, lithosNode, makeLithosDex, putPools } from './lithos-test-helpers';
 
 let mockAlphaLoads = 0;
@@ -188,5 +204,50 @@ describe('loading the version-3 signing library', () => {
       inputBoxes: [{ ...built.inputBoxes[0], ergoTree: '1c' + built.inputBoxes[0].ergoTree.slice(2) }],
     };
     expect(() => spendsTreeVersion3(v4)).toThrow(/above 3/);
+  });
+
+  it('a version-0 wallet input or data input carrying a String register routes to the version-3 signer', async () => {
+    const boxWithStringRegister = makeBox({
+      ergoTree: ME_TREE,
+      value: 5n * ERG,
+      creationHeight: L_TIP - 50,
+      registers: { R4: '660141' }, // the String "A"
+    });
+    const spendsBox = buildUnsignedTransaction({
+      height: L_TIP,
+      minValuePerByte: 360n,
+      fee: 1100000n,
+      feeErgoTree: FEE_TREE,
+      changeErgoTree: ME_TREE,
+      walletBoxes: [boxWithStringRegister],
+      outputs: [{ ergoTree: ME_TREE, value: ERG }],
+    });
+    expect(spendsTreeVersion3(spendsBox)).toBe(false);
+    expect(usesRegisterV0SignerCannotParse(spendsBox)).toBe(true);
+    // 0.28.0 alone cannot parse the String register on the v0 input box
+    await expect(
+      signer.signTransaction(spendsBox.unsigned, spendsBox.unsigned.inputs, spendsBox.unsigned.dataInputs, {
+        headers: (await ergo.node.getLastHeaders(10)) as never,
+      }),
+    ).rejects.toThrow(/Signing failed/);
+    const bare = { publicKeys: signer.publicKeys, signTransaction: signer.signTransaction.bind(signer) };
+    await expect(ergo.signTransaction(spendsBox, bare)).rejects.toThrow(/register value that 0\.28\.0 cannot parse/);
+    const signedInput = await ergo.signTransaction(spendsBox, signer);
+    expect(signedInput.parsed.inputs[0].boxId).toBe(boxWithStringRegister.boxId);
+
+    const readsBox = buildUnsignedTransaction({
+      height: L_TIP,
+      minValuePerByte: 360n,
+      fee: 1100000n,
+      feeErgoTree: FEE_TREE,
+      changeErgoTree: ME_TREE,
+      dataInputs: [boxWithStringRegister],
+      walletBoxes: [walletBox(5n * ERG)],
+      outputs: [{ ergoTree: ME_TREE, value: ERG }],
+    });
+    expect(spendsTreeVersion3(readsBox)).toBe(false);
+    expect(usesRegisterV0SignerCannotParse(readsBox)).toBe(true);
+    const signedData = await ergo.signTransaction(readsBox, signer);
+    expect(signedData.parsed.dataInputs[0].boxId).toBe(boxWithStringRegister.boxId);
   });
 });
